@@ -350,6 +350,7 @@ struct base {
             times_t m_warn_delay;
 
             #if defined(__EMSCRIPTEN__) && defined(FCPP_GUI)
+                //! @brief End simulation time for wasm main loop callback
                 times_t wasm_end;
 
                 //! @brief Override for batch_simulator
