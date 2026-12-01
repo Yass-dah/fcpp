@@ -18,12 +18,13 @@
 #include "lib/common/profiler.hpp"
 #include "lib/common/tagged_tuple.hpp"
 
-#ifdef __EMSCRIPTEN__
+#if defined(__EMSCRIPTEN__) && defined(FCPP_GUI) 
     #include <emscripten.h>
     #define BROWSER_FPS 60
     #define BROWSER_RUN \
         void run(times_t end = TIME_FAR) { \
             wasm_instance() = this; \
+            wasm_end = end; \
             emscripten_set_main_loop(wasm_loop_callback, BROWSER_FPS, 1); \
         }
 #endif
@@ -259,8 +260,8 @@ struct base {
             //! @brief Updates the internal status of net component.
             void update() {}
 
-            #ifdef __EMSCRIPTEN__
-                //! @brief Run main loop in browser by requestAnimationFrame
+            #if defined(__EMSCRIPTEN__) && defined(FCPP_GUI)
+                //! @brief Run main loop in browser by setTimeout/requestAnimationFrame 
                 BROWSER_RUN
             #else
             //! @brief Runs the events until a given maximum time. Should NEVER be overridden.
@@ -299,6 +300,7 @@ struct base {
             }
 
           private: // implementation details
+            #if !(defined(__EMSCRIPTEN__) && defined(FCPP_GUI))
             //! @brief Does not wait before an update.
             inline void maybe_sleep(times_t, std::false_type) {}
 
@@ -315,6 +317,25 @@ struct base {
                     }
                 }
             }
+            #else
+            //! @brief Does not wait before an update. (Browser version)
+            inline bool maybe_sleep(times_t, std::false_type) { return false; }
+
+            //! @brief Waits real time before an update (Browser version)
+            inline bool maybe_sleep(times_t nxt, std::true_type) {
+                typename clock_t::time_point t = m_realtime_start + typename clock_t::duration((long long)(nxt/m_realtime_factor));
+                if (t > clock_t::now())
+                    return true;
+                else {
+                    times_t delay = (clock_t::now() - t).count() * m_realtime_factor;
+                    if (delay >= m_warn_delay) {
+                        std::cerr << "WARNING: execution delayed (delay = " << delay << "s)" << std::endl;
+                        m_warn_delay = 2*delay;
+                    }
+                    return false;
+                }
+            }
+            #endif
 
             //! @brief The start time of the program.
             typename clock_t::time_point m_realtime_start;
@@ -328,7 +349,9 @@ struct base {
             //! @brief The minimum delay triggering a warning.
             times_t m_warn_delay;
 
-            #ifdef __EMSCRIPTEN__
+            #if defined(__EMSCRIPTEN__) && defined(FCPP_GUI)
+                times_t wasm_end;
+
                 //! @brief Override for batch_simulator
                 bool frame_ready(){ return false; }
 
@@ -338,14 +361,26 @@ struct base {
                     return inst;
                 }
 
+                
                 //! @brief Static callback required by emscripten_set_main_loop
                 static void wasm_loop_callback() {
                     if (!wasm_instance()) return;
                     typename F::net& f = *static_cast<typename F::net*>(wasm_instance());
+                    net& n = *wasm_instance();
+                    times_t end = n.wasm_end;
                     double before_update = emscripten_get_now();
-                    do { 
-                        f.update(); 
-                    } while (!f.frame_ready() and emscripten_get_now() - before_update < (1000.0/BROWSER_FPS));
+                    do {
+                        times_t nxt = f.next();
+                        if(nxt >= end) {
+                            emscripten_cancel_main_loop();
+                            PROFILE_REPORT();
+                            return;
+                        }
+                        n.m_next_update = nxt;
+                        if (n.maybe_sleep(nxt, std::integral_constant<bool, realtime>{})) return; 
+                        n.m_last_update = nxt;
+                        f.update();
+                    } while (!f.frame_ready() and (emscripten_get_now() - before_update < (1000.0/(BROWSER_FPS <= 0 ? 60 : BROWSER_FPS))));
                 }
             #endif
         };
