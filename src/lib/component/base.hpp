@@ -19,14 +19,7 @@
 #include "lib/common/tagged_tuple.hpp"
 
 #if defined(__EMSCRIPTEN__) && defined(FCPP_GUI) 
-    #include <emscripten.h>
-    #define BROWSER_FPS 60
-    #define BROWSER_RUN \
-        void run(times_t end = TIME_FAR) { \
-            wasm_instance() = this; \
-            wasm_end = end; \
-            emscripten_set_main_loop(wasm_loop_callback, BROWSER_FPS, 1); \
-        }
+#include <emscripten.h>
 #endif
 
 /**
@@ -260,12 +253,31 @@ struct base {
             //! @brief Updates the internal status of net component.
             void update() {}
 
-            #if defined(__EMSCRIPTEN__) && defined(FCPP_GUI)
-                //! @brief Run main loop in browser by setTimeout/requestAnimationFrame 
-                BROWSER_RUN
-            #else
             //! @brief Runs the events until a given maximum time. Should NEVER be overridden.
             void run(times_t end = TIME_FAR) {
+                #if defined(__EMSCRIPTEN__) && defined(FCPP_GUI)
+                    static struct loop_args{ typename F::net* net; times_t end; } args;
+                    args = { &as_final(), end };
+                    emscripten_set_main_loop_arg(
+                    [](void* args){
+                        loop_args& a = *static_cast<loop_args*>(args);
+                        typename F::net& f = *a.net;
+                        net& n = f;
+                        double before_update = emscripten_get_now();
+                        do{
+                            times_t nxt = f.next();
+                            if(nxt >= a.end) {
+                                PROFILE_REPORT();
+                                emscripten_cancel_main_loop();
+                                return;
+                            }
+                            n.m_next_update = nxt;
+                            if (n.maybe_sleep(nxt, std::integral_constant<bool, realtime>{})) return; 
+                            n.m_last_update = nxt;
+                            f.update();
+                        }while(emscripten_get_now() - before_update < (1000.0/60.0));
+                    }, &args, 0, 1);
+                #else
                 times_t nxt;
                 while ((nxt = as_final().next()) < end) {
                     m_next_update = nxt;
@@ -274,8 +286,8 @@ struct base {
                     as_final().update();
                 }
                 PROFILE_REPORT();
+                #endif
             }
-            #endif
 
             //! @brief A measure of the internal time clock.
             times_t internal_time() const {
@@ -348,42 +360,6 @@ struct base {
 
             //! @brief The minimum delay triggering a warning.
             times_t m_warn_delay;
-
-            #if defined(__EMSCRIPTEN__) && defined(FCPP_GUI)
-                //! @brief End simulation time for wasm main loop callback
-                times_t wasm_end;
-
-                //! @brief Override for batch_simulator
-                bool frame_ready(){ return false; }
-
-                //! @brief Static wrapper containing wasm instance for emscripten callback
-                static net*& wasm_instance() {
-                    static net* inst = nullptr;
-                    return inst;
-                }
-
-                
-                //! @brief Static callback required by emscripten_set_main_loop
-                static void wasm_loop_callback() {
-                    if (!wasm_instance()) return;
-                    typename F::net& f = *static_cast<typename F::net*>(wasm_instance());
-                    net& n = *wasm_instance();
-                    times_t end = n.wasm_end;
-                    double before_update = emscripten_get_now();
-                    do {
-                        times_t nxt = f.next();
-                        if(nxt >= end) {
-                            emscripten_cancel_main_loop();
-                            PROFILE_REPORT();
-                            return;
-                        }
-                        n.m_next_update = nxt;
-                        if (n.maybe_sleep(nxt, std::integral_constant<bool, realtime>{})) return; 
-                        n.m_last_update = nxt;
-                        f.update();
-                    } while (!f.frame_ready() and (emscripten_get_now() - before_update < (1000.0/(BROWSER_FPS <= 0 ? 60 : BROWSER_FPS))));
-                }
-            #endif
         };
     };
 };

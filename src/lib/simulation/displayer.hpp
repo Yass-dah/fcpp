@@ -1247,9 +1247,7 @@ struct displayer {
             void update() {
                 times_t rt = std::min(m_refresh, P::net::real_time());
                 if (rt < warped_next()) {
-                    #ifdef __EMSCRIPTEN__
-                        m_renderer.clearFrame();
-                    #endif
+                    m_renderer.swapAndNext();
                     times_t t = internal_time();
                     auto n_beg = P::net::node_begin();
                     auto n_end = P::net::node_end();
@@ -1381,12 +1379,6 @@ struct displayer {
                                 m_info.pop_back();
                             } else ++i;
                         }
-                        // Swap buffers and prepare for next frame to draw
-                        m_renderer.swapAndNext();
-                        #ifdef __EMSCRIPTEN__
-                            // Set frame as ready for browser
-                            m_frame_ready = true;
-                        #endif
                         // Update m_refresh
                         m_refresh = rt + m_step;
                     }
@@ -1417,15 +1409,6 @@ struct displayer {
             inline void set_color_theme(color background, color foreground, color selection) {
                 m_renderer.setColorTheme(background, foreground, selection);
             }
-
-            #ifdef __EMSCRIPTEN__
-            //! @brief Returns and resets a frame
-            bool frame_ready() {
-                bool b = m_frame_ready;
-                m_frame_ready = false;
-                return b;
-            }
-            #endif
 
         private: // implementation details
             //! @brief Sets the color theme based on options (empty overload).
@@ -1933,11 +1916,6 @@ struct displayer {
 
             //! @brief A mutex for regulating access to the viewport boundaries.
             common::mutex<parallel> m_viewport_mutex;
-
-            #ifdef __EMSCRIPTEN__
-                //! @brief Frame ready boolean
-                bool m_frame_ready = false;
-            #endif
         };
     };
 };
