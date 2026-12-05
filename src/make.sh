@@ -14,6 +14,7 @@ function usage() {
     echo -e "    \033[1mwindows\033[0m:                         overrides the auto-detected cmake platform to windows"
     echo -e "    \033[1mgcc\033[0m:                             sets the compiler to gcc"
     echo -e "    \033[1mclang\033[0m:                           sets the compiler to clang"
+    echo -e "    \033[1mwasm\033[0m:                            sets the compiler toolchain to emscripten and runs on browser"
     echo
     echo -e "\033[4mcommands and parameters:\033[0m"
     echo -e "    \033[1msed\033[0m:                             manipulates patterns in source files"
@@ -28,8 +29,6 @@ function usage() {
     echo -e "       <copts...>"
     echo -e "    \033[1mmultiall\033[0m:                        tests everything with both clang and gcc"
     echo -e "       <copts...>"
-    echo -e "    \033[1mwasm\033[0m:                            build with emscripten and run on browser"
-    echo -e "       <copts...> <targets...>"
     echo -e "Targets can be substrings demanding builds for all possible expansions."
     exit 1
 }
@@ -45,6 +44,9 @@ opts=""
 copts=""
 mpiopts="-N 1"
 cmakeopts=""
+wasm=0
+bindir="bin"
+cmaker="cmake"
 targets=""
 errored=( )
 exitcodes=( )
@@ -209,25 +211,14 @@ function cmake_finderx() {
 }
 
 function cmake_builderx() {
-    reporter cmake -S ./ -B ./bin -G "$platform Makefiles" -DCMAKE_BUILD_TYPE=$btype $opts "$cmakeopts"
+    reporter $cmaker -S ./ -B ./$bindir -G "$platform Makefiles" -DCMAKE_BUILD_TYPE=$btype $opts "$cmakeopts"
     if which nproc 2>/dev/null >&2; then
         opt="-j `nproc`"
     fi
     if [ "$1" != "" ]; then
         opt="$opt --target"
     fi
-    reporter cmake --build ./bin/ $opt "$@"
-}
-
-function cmake_builderx_wasm() {
-    reporter emcmake cmake -S ./ -B ./wasm-bin -G "$platform Makefiles" -DCMAKE_BUILD_TYPE=Release $opts "$cmakeopts"
-    if which nproc 2>/dev/null >&2; then
-        opt="-j `nproc`"
-    fi
-    if [ "$1" != "" ]; then
-        opt="$opt --target"
-    fi
-    reporter cmake --build ./wasm-bin/ $opt "$@"
+    reporter cmake --build ./$bindir/ $opt "$@"
 }
 
 function powerset() {
@@ -245,7 +236,7 @@ function powerset() {
 while [ "$1" != "" ]; do
     if [ "$1" == "clean" ]; then
         shift 1
-        rm -rf doc bin wasm-bin
+        rm -rf doc bin
     elif [ "$1" == "gcc" ]; then
         shift 1
         gcc=$(which $(compgen -c gcc- | grep "^gcc-[1-9][0-9]$" | sort | tail -n 1))
@@ -283,6 +274,17 @@ while [ "$1" != "" ]; do
     elif [ "$1" == "bazel" ]; then
         echo "bazel is no longer supported"
         exit 1
+    elif [ "$1" == "wasm" ]; then
+        shift 1
+        if ! command -v emcmake >/dev/null 2>&1; then
+            echo "emsdk not found: set emsdk_env.sh before"
+            exit 1
+        fi
+        opts="$opts -DFCPP_BUILD_GL=ON"
+        wasm=1
+        bindir="bin/wasm"
+        cmaker="emcmake cmake"
+        btype="Release"
     elif [ "$1" == "sed" ]; then
         pattern="$2"
         replace=""
@@ -460,26 +462,40 @@ while [ "$1" != "" ]; do
             fi
         fi
         if [ "$?" == "0" ]; then
-            for t in $alltargets; do
-                target=bin/run/$t
-                if [ ${#exitcodes[@]} -gt 0 ]; then
-                    quitter
-                fi
-                name="${target:8}"
-                file="output/$name"
-                raw="bin/output"
-                mkdir -p bin/output output/raw
-                cd bin
-                if [ $rtype == "STD" ]; then
-                    echo -e "\033[1;4mrun/$name $@\033[0m\n"
-                    run/$name $@ > ../$file.txt 2> ../$file.err & pid=$!
-                else
-                    echo -e "\033[1;4mmpiexec --hostfile ../$hostfile $mpiopts run/$name $@\033[0m\n"
-                    mpiexec --hostfile "../$hostfile" $mpiopts run/$name $@ > ../$file.txt 2> ../$file.err & pid=$!
-                fi
-                cd ..
-                monitor $pid $name $file $raw
-            done
+            if [ "$wasm" == "1" ]; then
+                port=6931
+                pids=""
+                for t in $alltargets; do
+                    if [ ${#exitcodes[@]} -gt 0 ]; then
+                        quitter
+                    fi
+                    echo -e "\033[1;4mrun/$t/index.html $@\033[0m\n"
+                    emrun --no_emrun_detect --port $port "$bindir/run/$t/index.html" & pids="$pids $!"
+                    port=$((port+1))
+                done
+                wait $pids
+            else
+                for t in $alltargets; do
+                    target=bin/run/$t
+                    if [ ${#exitcodes[@]} -gt 0 ]; then
+                        quitter
+                    fi
+                    name="${target:8}"
+                    file="output/$name"
+                    raw="bin/output"
+                    mkdir -p bin/output output/raw
+                    cd bin
+                    if [ $rtype == "STD" ]; then
+                        echo -e "\033[1;4mrun/$name $@\033[0m\n"
+                        run/$name $@ > ../$file.txt 2> ../$file.err & pid=$!
+                    else
+                        echo -e "\033[1;4mmpiexec --hostfile ../$hostfile $mpiopts run/$name $@\033[0m\n"
+                        mpiexec --hostfile "../$hostfile" $mpiopts run/$name $@ > ../$file.txt 2> ../$file.err & pid=$!
+                    fi
+                    cd ..
+                    monitor $pid $name $file $raw
+                done
+            fi
         fi
         quitter
     elif [ "$1" == "test" ]; then
@@ -541,40 +557,6 @@ while [ "$1" != "" ]; do
         $0 clean
         reporter $0 clang test all
         reporter $0 doc
-        quitter
-    elif [ "$1" == "wasm" ]; then
-        shift 1
-        parseopt "$@"
-        shift $?
-        alltargets=""
-        if [ "$*" ==  "all" ]; then
-            cmake_builderx_wasm
-        else
-            while [ "$1" != "" ]; do
-                if [ "$1" == "fcpp" ]; then
-                    alltargets="$alltargets fcpp"
-                else
-                    cmake_finderx "$1" target test
-                    if [ "$targets" == "" ]; then
-                        echo -e "\033[1mtarget \"$1\" not found\033[0m"
-                    else
-                        alltargets="$alltargets $targets"
-                    fi
-                fi
-                shift 1
-            done
-            if [ "$alltargets" != "" ]; then
-                cmake_builderx_wasm $alltargets
-            fi
-        fi 
-        html_target="wasm-bin/run/index.html"
-        if [ -f "$html_target" ]; then
-            emrun "$html_target"
-        elif js_target="wasm-bin/run/index.js" && [ -f "$js_target" ]; then
-            node "$js_target"
-        else
-            echo -e "\033[1mwasm outputs for \"$targets\" not found\033[0m"
-        fi
         quitter
     else
         usage
