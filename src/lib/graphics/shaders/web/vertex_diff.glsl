@@ -21,4 +21,3 @@ void main()
     Normal = u_normal * aNormal;
     ViewLightPos = vec3(u_view * vec4(u_lightPos, 1.0));
 }
-// version 3.0 for WebGL -> Shader version has to be at first line, keeping comments at end of file

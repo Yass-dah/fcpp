@@ -15,4 +15,3 @@ void main() {
         
     FragColor = final;
 }
-// version 3.0 for WebGL -> Shader version has to be at first line, keeping comments at end of file

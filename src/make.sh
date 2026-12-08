@@ -46,7 +46,6 @@ mpiopts="-N 1"
 cmakeopts=""
 wasm=0
 bindir="bin"
-cmaker="cmake"
 targets=""
 errored=( )
 exitcodes=( )
@@ -211,7 +210,7 @@ function cmake_finderx() {
 }
 
 function cmake_builderx() {
-    reporter $cmaker -S ./ -B ./$bindir -G "$platform Makefiles" -DCMAKE_BUILD_TYPE=$btype $opts "$cmakeopts"
+    reporter cmake -S ./ -B ./$bindir -G "$platform Makefiles" -DCMAKE_BUILD_TYPE=$btype $opts "$cmakeopts"
     if which nproc 2>/dev/null >&2; then
         opt="-j `nproc`"
     fi
@@ -280,10 +279,10 @@ while [ "$1" != "" ]; do
             echo "emsdk not found: set emsdk_env.sh before"
             exit 1
         fi
-        opts="$opts -DFCPP_BUILD_GL=ON"
+        toolchain=$EMSDK/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake
+        opts="$opts -DFCPP_BUILD_GL=ON -DCMAKE_TOOLCHAIN_FILE=$toolchain"
         wasm=1
         bindir="bin/wasm"
-        cmaker="emcmake cmake"
         btype="Release"
     elif [ "$1" == "sed" ]; then
         pattern="$2"
@@ -465,37 +464,40 @@ while [ "$1" != "" ]; do
             if [ "$wasm" == "1" ]; then
                 port=6931
                 pids=""
+                trap 'echo -e "\n\033[J"; kill -9 $pids 2>&1; exit 1' INT TERM
                 for t in $alltargets; do
                     if [ ${#exitcodes[@]} -gt 0 ]; then
                         quitter
                     fi
-                    echo -e "\033[1;4mrun/$t/index.html $@\033[0m\n"
-                    emrun --no_emrun_detect --port $port "$bindir/run/$t/index.html" & pids="$pids $!"
+                    file="output/$t"
+                    mkdir -p $bindir/output
+                    echo -e "\033[1;4mrun/$t/index.html at port $port$@\033[0m\n"
+                    emrun --port $port --serve_root="$bindir/run/" --log_stdout="../$file.txt" --log_stderr="../$file.err" "$t/index.html" & pids="$pids $!"
                     port=$((port+1))
                 done
                 wait $pids
-            else
-                for t in $alltargets; do
-                    target=bin/run/$t
-                    if [ ${#exitcodes[@]} -gt 0 ]; then
-                        quitter
-                    fi
-                    name="${target:8}"
-                    file="output/$name"
-                    raw="bin/output"
-                    mkdir -p bin/output output/raw
-                    cd bin
-                    if [ $rtype == "STD" ]; then
-                        echo -e "\033[1;4mrun/$name $@\033[0m\n"
-                        run/$name $@ > ../$file.txt 2> ../$file.err & pid=$!
-                    else
-                        echo -e "\033[1;4mmpiexec --hostfile ../$hostfile $mpiopts run/$name $@\033[0m\n"
-                        mpiexec --hostfile "../$hostfile" $mpiopts run/$name $@ > ../$file.txt 2> ../$file.err & pid=$!
-                    fi
-                    cd ..
-                    monitor $pid $name $file $raw
-                done
+                quitter
             fi
+            for t in $alltargets; do
+                target=bin/run/$t
+                if [ ${#exitcodes[@]} -gt 0 ]; then
+                    quitter
+                fi
+                name="${target:8}"
+                file="output/$name"
+                raw="bin/output"
+                mkdir -p bin/output output/raw
+                cd bin
+                if [ $rtype == "STD" ]; then
+                    echo -e "\033[1;4mrun/$name $@\033[0m\n"
+                    run/$name $@ > ../$file.txt 2> ../$file.err & pid=$!
+                else
+                    echo -e "\033[1;4mmpiexec --hostfile ../$hostfile $mpiopts run/$name $@\033[0m\n"
+                    mpiexec --hostfile "../$hostfile" $mpiopts run/$name $@ > ../$file.txt 2> ../$file.err & pid=$!
+                fi
+                cd ..
+                monitor $pid $name $file $raw
+            done
         fi
         quitter
     elif [ "$1" == "test" ]; then
