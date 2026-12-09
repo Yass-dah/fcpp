@@ -36,8 +36,10 @@ macro(fcpp_setup)
         set(CMAKE_CXX_FLAGS_DEBUG   "${CMAKE_CXX_FLAGS_DEBUG}   -DFCPP_DISABLE_THREADS")
         set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -DFCPP_DISABLE_THREADS")
     else(FCPP_DISABLE_THREADS)
-        set(CMAKE_CXX_FLAGS_DEBUG   "${CMAKE_CXX_FLAGS_DEBUG}   -pthread")
-        set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -pthread")
+        if(NOT EMSCRIPTEN)
+            set(CMAKE_CXX_FLAGS_DEBUG   "${CMAKE_CXX_FLAGS_DEBUG}   -pthread")
+            set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -pthread")
+        endif()
     endif(FCPP_DISABLE_THREADS)
     if(WIN32)
         set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -Os")
@@ -327,7 +329,7 @@ if(FCPP_BUILD_GL)
     set(FT_DISABLE_HARFBUZZ TRUE CACHE BOOL "" FORCE)
     if(EMSCRIPTEN)
         FetchContent_MakeAvailable(glm freetype)
-        target_compile_options(freetype PUBLIC -fPIC -matomics)
+        target_compile_options(freetype PUBLIC -fPIC)
         target_link_libraries(fcpp PUBLIC glm freetype)
         target_compile_options(fcpp PUBLIC -Wno-shift-count-overflow)
         target_link_options(fcpp PUBLIC
@@ -335,10 +337,9 @@ if(FCPP_BUILD_GL)
             -sFULL_ES3=1
             -sMIN_WEBGL_VERSION=2
             -sMAX_WEBGL_VERSION=2
-            -sSHARED_MEMORY=1
             -sSTACK_SIZE=1MB
-            -sGROWABLE_ARRAYBUFFERS=2
-            -sINITIAL_MEMORY=67108864)
+            -sINITIAL_MEMORY=64MB
+            -sALLOW_MEMORY_GROWTH=1)
     else()
         FetchContent_MakeAvailable(glm glfw freetype)
         target_link_libraries(

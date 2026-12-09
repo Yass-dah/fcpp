@@ -401,14 +401,16 @@ void renderer::initializeContext(bool master) {
     // Set window's context as thread's current
     glfwMakeContextCurrent(m_window);
 
-    #ifndef __EMSCRIPTEN__ 
-        // Initialize GLAD
-        if (master and !gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
-            throw std::runtime_error("ERROR::RENDERER::GLAD::INIT_FAILED\n");
-    #endif
+#ifndef __EMSCRIPTEN__ 
+    // Initialize GLAD
+    if (master and !gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
+        throw std::runtime_error("ERROR::RENDERER::GLAD::INIT_FAILED\n");
+#endif
 
+#ifndef __EMSCRIPTEN__
     // Enabling V-Sync
     glfwSwapInterval(1);
+#endif
 
     // Enabling depth test
     glEnable(GL_DEPTH_TEST);
@@ -417,10 +419,10 @@ void renderer::initializeContext(bool master) {
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-    #ifndef __EMSCRIPTEN__
-        // Enable antialiasing
-        glEnable(GL_MULTISAMPLE);
-    #endif
+#ifndef __EMSCRIPTEN__
+    // Enable antialiasing
+    glEnable(GL_MULTISAMPLE);
+#endif
 
     // Initialize common resources
     initializeCommon();
