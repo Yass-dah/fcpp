@@ -151,6 +151,7 @@ namespace fcpp {
 
             //! @brief Sets the main color theme to be used in the user interface.
             void setColorTheme(color background, color foreground, color selection);
+            
         private:
             //! @brief Default path to vertex_phong shader.
             static std::string const VERTEX_DIFF_PATH;

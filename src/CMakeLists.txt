@@ -337,6 +337,7 @@ if(FCPP_BUILD_GL)
             -sFULL_ES3=1
             -sMIN_WEBGL_VERSION=2
             -sMAX_WEBGL_VERSION=2
+            -sASYNCIFY
             -sSTACK_SIZE=1MB
             -sINITIAL_MEMORY=64MB
             -sALLOW_MEMORY_GROWTH=1)

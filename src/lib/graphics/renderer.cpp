@@ -8,9 +8,11 @@
 
 #include "lib/graphics/renderer.hpp"
 
+
 // using namespace fcpp and fcpp::internal to prevent very verbose code...
 using namespace fcpp;
 using namespace fcpp::internal;
+
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -20,6 +22,7 @@ EM_JS(void, set_html_title, (const char* title), {
     if(el) el.textContent = UTF8ToString(title) || "No simulation";
 });
 #endif
+
 
 /* --- PRIVATE (NON-INTEGRAL) STATIC CONSTANTS --- */
 #ifdef _WIN32
@@ -245,12 +248,13 @@ renderer::renderer(size_t antialias, std::string name, bool master, GLFWwindow* 
     /* DEFINITION */
     // Initialize GLFW
     if (m_master) glfwInit();
+
     // Set context options
 #ifdef __EMSCRIPTEN__
-// WebGL 2 configuration
-glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_API);
-glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 2);
-glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
+    // WebGL 2 configuration
+    glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_API);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 2);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
 #else
     // Desktop configuration
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
@@ -258,7 +262,6 @@ glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
 #endif
-
     if (antialias > 1)
         glfwWindowHint(GLFW_SAMPLES, antialias);
 
@@ -266,7 +269,7 @@ glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
     m_window = glfwCreateWindow(SCR_DEFAULT_WIDTH, SCR_DEFAULT_HEIGHT, name.c_str(), NULL, masterPtr);
 
 #ifdef __EMSCRIPTEN__
-set_html_title(name.c_str());
+    set_html_title(name.c_str());
 #endif
 
     if (m_window == NULL) {

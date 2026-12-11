@@ -256,27 +256,25 @@ struct base {
             //! @brief Runs the events until a given maximum time. Should NEVER be overridden.
             void run(times_t end = TIME_FAR) {
                 #if defined(__EMSCRIPTEN__) && defined(FCPP_GUI)
-                    static struct loop_args{ typename F::net* net; times_t end; } args;
-                    args = { &as_final(), end };
-                    emscripten_set_main_loop_arg(
-                    [](void* args){
-                        loop_args& a = *static_cast<loop_args*>(args);
-                        typename F::net& f = *a.net;
-                        net& n = f;
+                    emscripten_set_main_loop_arg([](void* args){
+                        std::tuple<net*, times_t>  a = *static_cast<std::tuple<net*, times_t>*>(args);
+                        net& n = *std::get<0>(a);
+                        times_t end = std::get<1>(a);
+                        typename F::net& f = n.as_final();
                         double before_update = emscripten_get_now();
-                        do{
+                        do {
                             times_t nxt = f.next();
-                            if(nxt >= a.end) {
+                            if (nxt >= end) {
                                 PROFILE_REPORT();
                                 emscripten_cancel_main_loop();
                                 return;
                             }
                             n.m_next_update = nxt;
-                            if (n.maybe_sleep(nxt, std::integral_constant<bool, realtime>{})) return; 
+                            n.maybe_sleep(nxt, std::integral_constant<bool, realtime>{}); 
                             n.m_last_update = nxt;
                             f.update();
-                        }while(emscripten_get_now() - before_update < (1000.0/60.0));
-                    }, &args, 0, 1);
+                        } while(emscripten_get_now() - before_update < (1000.0/60.0));
+                    }, new std::tuple<net*, times_t>{ this, end }, 0, 1);
                 #else
                 times_t nxt;
                 while ((nxt = as_final().next()) < end) {
@@ -312,7 +310,6 @@ struct base {
             }
 
           private: // implementation details
-            #if !(defined(__EMSCRIPTEN__) && defined(FCPP_GUI))
             //! @brief Does not wait before an update.
             inline void maybe_sleep(times_t, std::false_type) {}
 
@@ -320,7 +317,11 @@ struct base {
             inline void maybe_sleep(times_t nxt, std::true_type) {
                 typename clock_t::time_point t = m_realtime_start + typename clock_t::duration((long long)(nxt/m_realtime_factor));
                 if (t > clock_t::now())
+#if defined(__EMSCRIPTEN__) && defined(FCPP_GUI)
+                    emscripten_sleep(std::chrono::duration_cast<std::chrono::milliseconds>(t - clock_t::now()).count());
+#else
                     std::this_thread::sleep_until(t);
+#endif
                 else {
                     times_t delay = (clock_t::now() - t).count() * m_realtime_factor;
                     if (delay >= m_warn_delay) {
@@ -329,25 +330,6 @@ struct base {
                     }
                 }
             }
-            #else
-            //! @brief Does not wait before an update. (Browser version)
-            inline bool maybe_sleep(times_t, std::false_type) { return false; }
-
-            //! @brief Waits real time before an update (Browser version)
-            inline bool maybe_sleep(times_t nxt, std::true_type) {
-                typename clock_t::time_point t = m_realtime_start + typename clock_t::duration((long long)(nxt/m_realtime_factor));
-                if (t > clock_t::now())
-                    return true;
-                else {
-                    times_t delay = (clock_t::now() - t).count() * m_realtime_factor;
-                    if (delay >= m_warn_delay) {
-                        std::cerr << "WARNING: execution delayed (delay = " << delay << "s)" << std::endl;
-                        m_warn_delay = 2*delay;
-                    }
-                    return false;
-                }
-            }
-            #endif
 
             //! @brief The start time of the program.
             typename clock_t::time_point m_realtime_start;
