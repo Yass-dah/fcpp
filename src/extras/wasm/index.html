@@ -30,12 +30,35 @@
             font-size: 15px;
             opacity: 0.85;
         }
+        #main-simulation{
+            display: flex;
+        }
         canvas {
             background: transparent; 
             display: block; 
             margin: auto;
             border: 2px solid #0257ac;
             border-radius: 6px;
+        }
+        #info-window{
+            width: 35%;
+            height: 600px;
+            margin: 5px auto;
+            border: 2px solid black;
+            border-radius: 6px;
+            overflow: scroll;
+        }
+        #info-table{
+            width: 100%;
+            table-layout: fixed;
+            font-size: 13px;
+            overflow: scroll;
+        }
+        #info-table th, #info-table td {
+            overflow: scroll;
+            padding: 5px 6px;
+            border-bottom: 1px solid #e5e9f0;
+            text-align: left;
         }
         #footer{
             color: #f3f6fa;
@@ -85,7 +108,24 @@
         <p id="simulation-name"></p>
     </div>
     <div id="main-content">
-        <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
+        <div id="main-simulation">
+            <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
+            <div id="info-window">
+                <h3 id="info-title"></h3>
+                <div class="info-table-wrap">
+                    <table id="info-table">
+                    <thead>
+                        <tr id="info-header-row">
+          
+                        </tr>
+                    </thead>
+                    <tbody id="info-body">
+        
+                    </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
         <div id="footer">
             <div id="output-header">
                 <h2>INFO LOGS (std::cout)</h2>

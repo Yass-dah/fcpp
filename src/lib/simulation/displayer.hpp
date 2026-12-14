@@ -204,15 +204,250 @@ namespace tags {
 
 #ifdef FCPP_GUI
 #ifdef __EMSCRIPTEN__
-//! @brief Inert version of info_window
+
+//! @brief JS macro to empty the HTML info window.
+EM_JS(void, clear_info_window, (), {
+    const tbody = document.getElementById("info-body");
+    if (tbody) tbody.innerHTML = "";
+});
+
+//! @brief JS macro to set info window title.
+EM_JS(void, set_info_window, (const char* title, int row, const char* key, const char* val, bool data_row), {
+    const el = document.getElementById("info-title");
+    if(el) el.textContent = UTF8ToString(title);
+    const tbody = document.getElementById("info-body");
+    if(!tbody) return;
+
+    let tr = document.getElementById(`info-tr-${row}`);
+    if (!tr) {
+        tr = document.createElement("tr");
+        tr.id = `info-tr-${row}`;
+        const th = document.createElement("th");
+        th.className = "info-key";
+        th.textContent = data_row ? UTF8ToString(key) : "";
+        const td = document.createElement("td");
+        td.id = `info-td-${row}`;
+        tr.append(th, td);
+        tbody.appendChild(tr);
+    }
+    document.getElementById(`info-td-${row}`).textContent = data_row ? UTF8ToString(val) : "";
+});
+
+//! @brief Inert version of info_window.
 template <typename F>
 class info_window {
+    //! @brief The local part of the component.
+    using node = typename F::node;
+    //! @brief The global part of the component.
+    using net = typename F::net;
+
   public:
-    template <typename N>
-    info_window(N&, std::vector<device_t>) {}
-    bool closing() const { return true; }
-    template <typename N>
-    void update_values(N&) {}
+    //! @brief Constructor.
+    info_window(net& n, std::vector<device_t> uid) :
+        m_net(n),
+        m_uid(uid){
+            using U = std::decay_t<decltype(m_net.node_at(0).storage_tuple())>;
+            init_storage_values(m_keys, (typename U::tags){});
+            init_storage_values(m_types, (typename U::types){});
+            std::vector<std::string> vk{
+                "",
+                "previous_time",
+                "current_time",
+                "next_time",
+                "frequency",
+                "message_time",
+                "",
+                "position",
+                "velocity",
+                "propulsion",
+                "acceleration",
+                "friction",
+                "nbr_dist",
+                "nbr_vec",
+                "connector_data"
+            };
+            m_keys.insert(m_keys.end(), vk.begin(), vk.end());
+            std::sort(m_uid.begin(), m_uid.end());
+            m_is_data_row.resize(m_keys.size());
+            for (size_t i = 0; i < m_keys.size(); ++i) m_is_data_row[i] = not m_keys[i].empty();
+            size_t ml = 0;
+            for (auto const& s : m_keys) {
+                ml = std::max(ml, s.size());
+                m_values.emplace_back(m_uid.size());
+            }
+
+            m_running = true;
+            for (int i : m_uid) if (m_net.node_count(i)) {
+                typename net::lock_type l;
+                node& n = m_net.node_at(i, l);
+                update_values(n);
+                n.highlight(2);
+                n.set_window(this);
+            }
+        }
+
+    
+    //! @brief Copy constructor.
+    info_window(info_window const&) = delete;
+
+    //! @brief Move constructor.
+    info_window(info_window&&) = delete;
+
+    //! @brief Destructor.
+    ~info_window() {
+        m_running = false;
+        clear_info_window();
+        for (int i : m_uid) if (m_net.node_count(i)) {
+            typename net::lock_type l;
+            node& n = m_net.node_at(i, l);
+            n.highlight(0);
+            n.set_window(nullptr);
+        }
+    }
+
+    //! @brief Returns if the window is closed or not.
+    bool closing() const { return !m_running; }
+
+    //! @brief Updates values.
+    void update_values(node& n) {
+        int j = std::lower_bound(m_uid.begin(), m_uid.end(), n.uid) - m_uid.begin();
+        update_values(
+            j,
+            fcpp::details::get_context(n).second().align(n.uid),
+            n.storage_tuple(),
+            "#@>---<@#",
+            n.previous_time(),
+            n.current_time(),
+            n.next_time(),
+            n.frequency(),
+            n.message_time(),
+            "#@>---<@#",
+            n.position(),
+            n.velocity(),
+            n.propulsion(),
+            n.acceleration(),
+            n.friction(),
+            n.nbr_dist(),
+            n.nbr_vec(),
+            n.connector_data()
+        );
+        for(size_t i = 0; i < m_keys.size(); ++i)
+            set_info_window(get_title().c_str(), (int)i, m_keys[i].c_str(), m_values[i][j].c_str(), m_is_data_row[i]);
+    }
+  
+  private:
+    //! @brief Produces a title given the list of UIDs.
+    std::string get_title() const {
+        if (m_uid.size() == 1) return "node " + std::to_string(m_uid[0]);
+        std::string s = "nodes " + std::to_string(m_uid[0]);
+        for (int i=1; i<m_uid.size(); ++i) s += ", " + std::to_string(m_uid[i]);
+        return s;
+    }
+
+    //! @brief Writes the tags from the tagged tuple.
+    inline void init_storage_values(std::vector<std::string>&, common::type_sequence<>) {}
+    template <typename S, typename... Ss>
+    inline void init_storage_values(std::vector<std::string>& v, common::type_sequence<S, Ss...>) {
+        v.push_back(common::strip_namespaces(common::type_name<S>()));
+        init_storage_values(v, common::type_sequence<Ss...>{});
+    }
+
+    //! @brief Compile-time check whether type T is convertible to string (base case).
+    template <typename T, typename = void>
+    struct is_stringable : std::is_convertible<T,std::string> {};
+
+    //! @brief Compile-time check whether type T is convertible to string.
+    template <typename T>
+    struct is_stringable<T,
+        typename std::enable_if_t<
+            std::is_same<std::decay_t<decltype(to_string(std::declval<T>()))>, std::string>::value
+        >
+    > : std::true_type {};
+
+    //! @brief Compile-time check whether type T is printable (base case).
+    template <typename T, typename = void>
+    struct is_printable : is_stringable<T> {};
+
+    //! @brief Compile-time check whether type T is printable.
+    template <typename T>
+    struct is_printable<T,
+        typename std::enable_if_t<
+            std::is_base_of<std::decay_t<decltype(std::declval<std::stringstream&>() << std::declval<T>())>, std::stringstream>::value
+        >
+    > : std::true_type {};
+
+    //! @brief Converts value to string (string case).
+    inline std::string stringify(std::string const& x, std::string const&) {
+        return x == "#@>---<@#" ? "" : "\"" + x + "\"";
+    }
+
+    //! @brief Converts value to string (stringable case).
+    template <typename T>
+    inline std::enable_if_t<is_stringable<T>::value and not std::is_convertible<T,std::string>::value, std::string>
+    stringify(T const& x, std::string const&) {
+        return to_string(x);
+    }
+
+    //! @brief Converts value to string (printable case).
+    template <typename T>
+    inline std::enable_if_t<is_printable<T>::value and not is_stringable<T>::value, std::string>
+    stringify(T const& x, std::string const&) {
+        std::stringstream ss;
+        ss << x;
+        return ss.str();
+    }
+
+    //! @brief Converts value to string (non-printable case).
+    template <typename T>
+    inline std::enable_if_t<not is_printable<T>::value, std::string>
+    stringify(T const& x, std::string s) {
+        s.push_back('(');
+        s.push_back('0');
+        s.push_back('x');
+        size_t y = (size_t)(&x);
+        for (int i = sizeof(size_t)*CHAR_BIT-4; i >= 0; i-=4) {
+            char z = (y>>i)&15;
+            s.push_back(z < 10 ? z+'0' : z-10+'a');
+        }
+        s.push_back(')');
+        return s;
+    }
+
+    //! @brief Updates values (internal).
+    template <typename... Ss, typename T, typename... Ts>
+    void update_values(size_t j, std::vector<device_t> n, common::tagged_tuple<common::type_sequence<Ss...>,T> const& t, Ts const&... xs) {
+        update_values(j, n, 0, common::get<Ss>(t)..., xs...);
+    }
+    inline void update_values(size_t, std::vector<device_t> const&, size_t) {}
+    template <typename T, typename... Ts>
+    inline void update_values(size_t j, std::vector<device_t> const& n, size_t i, T const& x, Ts const&... xs) {
+        m_values[i][j] = stringify(fcpp::details::align(x, n), m_types[i]);
+        update_values(j, n, i+1, xs...);
+    }
+
+    //! @brief A reference to the corresponding net object.
+    net& m_net;
+
+    //! @brief Node represented.
+    std::string m_nodes_list = "uid";
+
+    //! @brief The unique identifier of the displayed device.
+    std::vector<device_t> m_uid;
+
+    //! @brief Whether the window is alive and running.
+    bool m_running = true;
+
+    //! @brief Keys to be represented.
+    std::vector<std::string> m_keys;
+
+    //! @brief If line i corresponds to a real value (not an empty separator).
+    std::vector<bool> m_is_data_row;
+
+    //! @brief Values to be represented.
+    std::vector<std::vector<std::string>> m_values;
+
+    //! @brief Types of the values represented.
+    std::vector<std::string> m_types;
 };
 #else
 //! @brief Class displaying detailed node information in a separate window.
@@ -227,9 +462,9 @@ class info_window {
     //! @brief Constructor.
     info_window(net& n, std::vector<device_t> uid) :
         m_net(n),
-        m_uid(uid),
+        m_uid(uid),/*
         m_renderer(0, get_title(), false, n.getRenderer().getWindow()),
-        m_thread(&info_window::draw_cycle, this) {
+        m_thread(&info_window::draw_cycle, this) */ {
         m_spacing = m_uid.size() == 1 ? 200 : std::max(70 - 10*(int)m_uid.size(), 15);
         m_header_rows = m_uid.size() > 1 ? 2 : 0;
         using U = std::decay_t<decltype(m_net.node_at(0).storage_tuple())>;
@@ -288,8 +523,8 @@ class info_window {
 
     //! @brief Destructor.
     ~info_window() {
-        m_running = false;
-        m_thread.join();
+        m_running = false;/*
+        m_thread.join();*/
         for (int i : m_uid) if (m_net.node_count(i)) {
             typename net::lock_type l;
             node& n = m_net.node_at(i, l);
@@ -332,6 +567,7 @@ class info_window {
             n.nbr_vec(),
             n.connector_data()
         );
+        if()
     }
 
   private:
@@ -1636,6 +1872,9 @@ struct displayer {
                                 // starting to drag around the selected nodes
                                 if (m_selected_nodes.count(m_hoveredNode) or (m_selected_nodes.size() == 0 and m_hoveredNode != device_t(-1))) m_dragging = true;
                             } else if (m_hoveredNode != device_t(-1)) {
+#ifdef __EMSCRIPTEN__
+                                if(m_info.size()) m_info.pop_back();
+#endif
                                 // opening an info window
                                 glfwMakeContextCurrent(NULL);
                                 if (m_selected_nodes.count(m_hoveredNode)) {
@@ -1646,6 +1885,7 @@ struct displayer {
                                     m_info.emplace_back(new info_window<F>(*this, {m_hoveredNode}));
                                 }
                                 glfwMakeContextCurrent(window);
+
                             } else if (m_mouseStartX == std::numeric_limits<float>::infinity()) {
                                 // empty click, unselecting and starting a potential new drag select
                                 m_mouseStartX = x;
