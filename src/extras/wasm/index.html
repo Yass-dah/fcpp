@@ -13,7 +13,7 @@
             color: #606c71;
             background-color: #ffffff;
         }
-        #fcpp-header{
+        #fcpp-header {
             color: #fff;
             text-align: center;
             background-color: #159957;
@@ -21,17 +21,18 @@
             padding: 1px;
             margin-bottom: 8px;
         }
-        #title{
+        #title {
             text-align: center;
             margin-bottom: 0;
         }
-        #simulation-name{
+        #simulation-name {
             margin: 2px auto 8px;
             font-size: 15px;
             opacity: 0.85;
         }
-        #main-simulation{
+        #main-simulation {
             display: flex;
+            align-items: flex-start;
         }
         canvas {
             background: transparent; 
@@ -40,39 +41,47 @@
             border: 2px solid #0257ac;
             border-radius: 6px;
         }
-        #info-window{
+        #info-window {
             width: 35%;
+            min-width: 0;
             height: 600px;
             margin: 5px auto;
             border: 2px solid black;
             border-radius: 6px;
-            overflow: scroll;
+            overflow: auto;
+            box-sizing: border-box;
         }
-        #info-table{
-            width: 100%;
-            table-layout: fixed;
+        #info-table {
+            min-width: 100%;
+            border-collapse: collapse;
             font-size: 13px;
-            overflow: scroll;
         }
         #info-table th, #info-table td {
-            overflow: scroll;
-            padding: 5px 6px;
+            padding: 4px 8px;
             border-bottom: 1px solid #e5e9f0;
             text-align: left;
+            white-space: nowrap;
         }
-        #footer{
+        #info-table td {
+            min-width: 78px;
+            max-width: 120px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            color: #1a1a1a;
+        }
+        #footer {
             color: #f3f6fa;
             display: block;
             background-color: #ababab;
             background-image: linear-gradient(120deg, #126b528a, #ababab);
             margin-top: 8px;
         }
-        #output-header{
+        #output-header {
             display: flex;
             margin-bottom: 0;
             padding: 2px;
         }
-        #output-header > h2{
+        #output-header > h2 {
             width: 50%;
             padding: 5px;    
             margin: 1% 15%;
@@ -111,7 +120,6 @@
         <div id="main-simulation">
             <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
             <div id="info-window">
-                <h3 id="info-title"></h3>
                 <div class="info-table-wrap">
                     <table id="info-table">
                     <thead>

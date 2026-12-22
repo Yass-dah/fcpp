@@ -211,245 +211,62 @@ EM_JS(void, clear_info_window, (), {
     if (tbody) tbody.innerHTML = "";
 });
 
-//! @brief JS macro to set info window title.
-EM_JS(void, set_info_window, (const char* title, int row, const char* key, const char* val, bool data_row), {
-    const el = document.getElementById("info-title");
-    if(el) el.textContent = UTF8ToString(title);
+//! @brief JS macro to set info window data.
+EM_JS(void, set_info_window_data, (int row, int col, const char* key, const char* val, bool data_row, bool editable_row), {
     const tbody = document.getElementById("info-body");
-    if(!tbody) return;
-
+    if (!tbody) return;
+ 
     let tr = document.getElementById(`info-tr-${row}`);
     if (!tr) {
         tr = document.createElement("tr");
         tr.id = `info-tr-${row}`;
         const th = document.createElement("th");
         th.className = "info-key";
-        th.textContent = data_row ? UTF8ToString(key) : "";
-        const td = document.createElement("td");
-        td.id = `info-td-${row}`;
-        tr.append(th, td);
+        th.textContent = UTF8ToString(data_row ? key : "");
+        tr.appendChild(th);
         tbody.appendChild(tr);
     }
-    document.getElementById(`info-td-${row}`).textContent = data_row ? UTF8ToString(val) : "";
+ 
+    let td = document.getElementById(`info-td-${row}-${col}`);
+    if (!td) {
+        td = document.createElement("td");
+        td.id = `info-td-${row}-${col}`;
+        tr.appendChild(td);
+    }
+
+    if (editable_row) {
+        let ta = td.querySelector("textarea");
+        if (!ta) {
+            td.textContent = "";
+            ta = document.createElement("textarea");
+            ta.addEventListener("click", () => _info_window_begin_edit(row, col));
+            ta.addEventListener("change", () => _info_window_confirm_edit(row, col, stringToNewUTF8(ta.value)));
+            // Possible addition of new listener to cancel an edit if the ta is no more focused but it can behave bad with the chaneg listener one
+            td.appendChild(ta);
+        }
+        if (document.activeElement !== ta) ta.value = UTF8ToString(data_row ? val : "");
+    } else td.textContent = UTF8ToString(data_row ? val : "");
 });
 
-//! @brief Inert version of info_window.
-template <typename F>
-class info_window {
-    //! @brief The local part of the component.
-    using node = typename F::node;
-    //! @brief The global part of the component.
-    using net = typename F::net;
+//! @brief Window reference & callbacks to interact with C++ wasm exported functions
+void* info_window_ptr = nullptr;
+void (*begin_edit_callback)(void*, int, int) = nullptr;
+void (*confirm_edit_callback)(void*, int, int, std::string const&) = nullptr;
 
-  public:
-    //! @brief Constructor.
-    info_window(net& n, std::vector<device_t> uid) :
-        m_net(n),
-        m_uid(uid){
-            using U = std::decay_t<decltype(m_net.node_at(0).storage_tuple())>;
-            init_storage_values(m_keys, (typename U::tags){});
-            init_storage_values(m_types, (typename U::types){});
-            std::vector<std::string> vk{
-                "",
-                "previous_time",
-                "current_time",
-                "next_time",
-                "frequency",
-                "message_time",
-                "",
-                "position",
-                "velocity",
-                "propulsion",
-                "acceleration",
-                "friction",
-                "nbr_dist",
-                "nbr_vec",
-                "connector_data"
-            };
-            m_keys.insert(m_keys.end(), vk.begin(), vk.end());
-            std::sort(m_uid.begin(), m_uid.end());
-            m_is_data_row.resize(m_keys.size());
-            for (size_t i = 0; i < m_keys.size(); ++i) m_is_data_row[i] = not m_keys[i].empty();
-            size_t ml = 0;
-            for (auto const& s : m_keys) {
-                ml = std::max(ml, s.size());
-                m_values.emplace_back(m_uid.size());
-            }
-
-            m_running = true;
-            for (int i : m_uid) if (m_net.node_count(i)) {
-                typename net::lock_type l;
-                node& n = m_net.node_at(i, l);
-                update_values(n);
-                n.highlight(2);
-                n.set_window(this);
-            }
-        }
-
-    
-    //! @brief Copy constructor.
-    info_window(info_window const&) = delete;
-
-    //! @brief Move constructor.
-    info_window(info_window&&) = delete;
-
-    //! @brief Destructor.
-    ~info_window() {
-        m_running = false;
-        clear_info_window();
-        for (int i : m_uid) if (m_net.node_count(i)) {
-            typename net::lock_type l;
-            node& n = m_net.node_at(i, l);
-            n.highlight(0);
-            n.set_window(nullptr);
-        }
+//! @brief C++ wasm exported functions
+extern "C"{ 
+    //! @brief When an editable value of the HTML info window is clicked.
+    EMSCRIPTEN_KEEPALIVE void info_window_begin_edit(int row, int col) {
+        begin_edit_callback(info_window_ptr, row, col);
     }
 
-    //! @brief Returns if the window is closed or not.
-    bool closing() const { return !m_running; }
-
-    //! @brief Updates values.
-    void update_values(node& n) {
-        int j = std::lower_bound(m_uid.begin(), m_uid.end(), n.uid) - m_uid.begin();
-        update_values(
-            j,
-            fcpp::details::get_context(n).second().align(n.uid),
-            n.storage_tuple(),
-            "#@>---<@#",
-            n.previous_time(),
-            n.current_time(),
-            n.next_time(),
-            n.frequency(),
-            n.message_time(),
-            "#@>---<@#",
-            n.position(),
-            n.velocity(),
-            n.propulsion(),
-            n.acceleration(),
-            n.friction(),
-            n.nbr_dist(),
-            n.nbr_vec(),
-            n.connector_data()
-        );
-        for(size_t i = 0; i < m_keys.size(); ++i)
-            set_info_window(get_title().c_str(), (int)i, m_keys[i].c_str(), m_values[i][j].c_str(), m_is_data_row[i]);
+    //! @brief When an editable value of the HTML info window is changed.
+    EMSCRIPTEN_KEEPALIVE void info_window_confirm_edit(int row, int col, const char* value) {
+        confirm_edit_callback(info_window_ptr, row, col, value);
     }
-  
-  private:
-    //! @brief Produces a title given the list of UIDs.
-    std::string get_title() const {
-        if (m_uid.size() == 1) return "node " + std::to_string(m_uid[0]);
-        std::string s = "nodes " + std::to_string(m_uid[0]);
-        for (int i=1; i<m_uid.size(); ++i) s += ", " + std::to_string(m_uid[i]);
-        return s;
-    }
+}
+#endif
 
-    //! @brief Writes the tags from the tagged tuple.
-    inline void init_storage_values(std::vector<std::string>&, common::type_sequence<>) {}
-    template <typename S, typename... Ss>
-    inline void init_storage_values(std::vector<std::string>& v, common::type_sequence<S, Ss...>) {
-        v.push_back(common::strip_namespaces(common::type_name<S>()));
-        init_storage_values(v, common::type_sequence<Ss...>{});
-    }
-
-    //! @brief Compile-time check whether type T is convertible to string (base case).
-    template <typename T, typename = void>
-    struct is_stringable : std::is_convertible<T,std::string> {};
-
-    //! @brief Compile-time check whether type T is convertible to string.
-    template <typename T>
-    struct is_stringable<T,
-        typename std::enable_if_t<
-            std::is_same<std::decay_t<decltype(to_string(std::declval<T>()))>, std::string>::value
-        >
-    > : std::true_type {};
-
-    //! @brief Compile-time check whether type T is printable (base case).
-    template <typename T, typename = void>
-    struct is_printable : is_stringable<T> {};
-
-    //! @brief Compile-time check whether type T is printable.
-    template <typename T>
-    struct is_printable<T,
-        typename std::enable_if_t<
-            std::is_base_of<std::decay_t<decltype(std::declval<std::stringstream&>() << std::declval<T>())>, std::stringstream>::value
-        >
-    > : std::true_type {};
-
-    //! @brief Converts value to string (string case).
-    inline std::string stringify(std::string const& x, std::string const&) {
-        return x == "#@>---<@#" ? "" : "\"" + x + "\"";
-    }
-
-    //! @brief Converts value to string (stringable case).
-    template <typename T>
-    inline std::enable_if_t<is_stringable<T>::value and not std::is_convertible<T,std::string>::value, std::string>
-    stringify(T const& x, std::string const&) {
-        return to_string(x);
-    }
-
-    //! @brief Converts value to string (printable case).
-    template <typename T>
-    inline std::enable_if_t<is_printable<T>::value and not is_stringable<T>::value, std::string>
-    stringify(T const& x, std::string const&) {
-        std::stringstream ss;
-        ss << x;
-        return ss.str();
-    }
-
-    //! @brief Converts value to string (non-printable case).
-    template <typename T>
-    inline std::enable_if_t<not is_printable<T>::value, std::string>
-    stringify(T const& x, std::string s) {
-        s.push_back('(');
-        s.push_back('0');
-        s.push_back('x');
-        size_t y = (size_t)(&x);
-        for (int i = sizeof(size_t)*CHAR_BIT-4; i >= 0; i-=4) {
-            char z = (y>>i)&15;
-            s.push_back(z < 10 ? z+'0' : z-10+'a');
-        }
-        s.push_back(')');
-        return s;
-    }
-
-    //! @brief Updates values (internal).
-    template <typename... Ss, typename T, typename... Ts>
-    void update_values(size_t j, std::vector<device_t> n, common::tagged_tuple<common::type_sequence<Ss...>,T> const& t, Ts const&... xs) {
-        update_values(j, n, 0, common::get<Ss>(t)..., xs...);
-    }
-    inline void update_values(size_t, std::vector<device_t> const&, size_t) {}
-    template <typename T, typename... Ts>
-    inline void update_values(size_t j, std::vector<device_t> const& n, size_t i, T const& x, Ts const&... xs) {
-        m_values[i][j] = stringify(fcpp::details::align(x, n), m_types[i]);
-        update_values(j, n, i+1, xs...);
-    }
-
-    //! @brief A reference to the corresponding net object.
-    net& m_net;
-
-    //! @brief Node represented.
-    std::string m_nodes_list = "uid";
-
-    //! @brief The unique identifier of the displayed device.
-    std::vector<device_t> m_uid;
-
-    //! @brief Whether the window is alive and running.
-    bool m_running = true;
-
-    //! @brief Keys to be represented.
-    std::vector<std::string> m_keys;
-
-    //! @brief If line i corresponds to a real value (not an empty separator).
-    std::vector<bool> m_is_data_row;
-
-    //! @brief Values to be represented.
-    std::vector<std::vector<std::string>> m_values;
-
-    //! @brief Types of the values represented.
-    std::vector<std::string> m_types;
-};
-#else
 //! @brief Class displaying detailed node information in a separate window.
 template <typename F>
 class info_window {
@@ -462,9 +279,25 @@ class info_window {
     //! @brief Constructor.
     info_window(net& n, std::vector<device_t> uid) :
         m_net(n),
-        m_uid(uid),/*
+#ifndef __EMSCRIPTEN__
+        m_uid(uid),
         m_renderer(0, get_title(), false, n.getRenderer().getWindow()),
-        m_thread(&info_window::draw_cycle, this) */ {
+        m_thread(&info_window::draw_cycle, this){
+#else
+        m_uid(uid){
+            info_window_ptr = this;
+            begin_edit_callback = [](void* ptr, int r, int c) {
+                std::cout << "begin edit callback: " << r << std::endl;
+                static_cast<info_window<F>*>(ptr)->begin_edit(r, c);
+            };
+            confirm_edit_callback = [](void* ptr, int r, int c, std::string const& v) {
+                std::cout << "confirm edit callback: " << v << std::endl;
+                info_window* win = static_cast<info_window<F>*>(ptr);
+                win->m_edit_buffer = v;
+                // Possible better use of on_edit_confirmed(...) to avoid unnecessary initializations but this logically more correct
+                win->confirm_edit();
+            };
+#endif
         m_spacing = m_uid.size() == 1 ? 200 : std::max(70 - 10*(int)m_uid.size(), 15);
         m_header_rows = m_uid.size() > 1 ? 2 : 0;
         using U = std::decay_t<decltype(m_net.node_at(0).storage_tuple())>;
@@ -523,8 +356,17 @@ class info_window {
 
     //! @brief Destructor.
     ~info_window() {
-        m_running = false;/*
-        m_thread.join();*/
+        m_running = false;
+#ifndef __EMSCRIPTEN__
+        m_thread.join();
+#else
+        if (info_window_ptr == this) {
+            info_window_ptr = nullptr;
+            begin_edit_callback = nullptr;
+            confirm_edit_callback = nullptr;
+        }
+        clear_info_window();
+#endif
         for (int i : m_uid) if (m_net.node_count(i)) {
             typename net::lock_type l;
             node& n = m_net.node_at(i, l);
@@ -535,7 +377,11 @@ class info_window {
 
     //! @brief Whether the window should be closed.
     bool closing() {
+#ifdef __EMSCRIPTEN__
+        return !m_running;
+#else
         return glfwWindowShouldClose(m_renderer.getWindow());
+#endif
     }
 
     //! @brief Sets the window as modified.
@@ -567,7 +413,12 @@ class info_window {
             n.nbr_vec(),
             n.connector_data()
         );
-        if()
+#ifdef __EMSCRIPTEN__
+        std::string uid_str = std::to_string(n.uid);
+        set_info_window_data(-1, j, "UID", uid_str.c_str(), true, false);
+        for(size_t i = 0; i < m_keys.size(); ++i)
+            set_info_window_data((int)i, j, m_keys[i].c_str(), m_values[i][j].c_str(), m_is_data_row[i], is_editable_cell(i, j));
+#endif
     }
 
   private:
@@ -579,6 +430,7 @@ class info_window {
         return s;
     }
 
+#ifndef __EMSCRIPTEN__
     /**
      * @brief Converts mouse coordinates into a (row, column) pair.
      *
@@ -612,6 +464,7 @@ class info_window {
         row = i; col = j;
         return true;
     }
+#endif
 
     //! @brief Whether (row, col) can be clicked to start editing.
     bool is_editable_cell(int row, int col) const {
@@ -627,7 +480,9 @@ class info_window {
         m_edit_row = row;
         m_edit_col = col;
         m_edit_buffer = m_values[row][col];
+#ifndef __EMSCRIPTEN__
         m_hover_row = m_hover_col = -1;
+#endif
         set_modified();
     }
 
@@ -675,6 +530,7 @@ class info_window {
         update_values(n);
     }
 
+#ifndef __EMSCRIPTEN__
     //! @brief It sets the window callbacks.
     void setCallbacks() {
         // Associates this (the info_window instance) to m_window
@@ -810,6 +666,7 @@ class info_window {
                 m_renderer.drawText(underline, 0.16f, yc - 3.0f, 7);
         }
     }
+#endif
 
     //! @brief Writes the tags from the tagged tuple.
     inline void init_storage_values(std::vector<std::string>&, common::type_sequence<>) {}
@@ -929,8 +786,10 @@ class info_window {
     //! @brief The unique identifier of the displayed device.
     std::vector<device_t> m_uid;
 
+#ifndef __EMSCRIPTEN__
     //! @brief Window renderer object.
     internal::renderer m_renderer;
+#endif
 
     //! @brief Whether the window is alive and running.
     bool m_running = true;
@@ -938,11 +797,13 @@ class info_window {
     //! @brief Whether the contents of the window have been modified.
     bool m_modified = false;
 
+#ifndef __EMSCRIPTEN__
     //! @brief The row of the table currently under the mouse pointer (-1 if none).
     int m_hover_row = -1;
 
     //! @brief Column (UID index) currently under the mouse cursor (-1 if none).
     int m_hover_col = -1;
+#endif
 
     //! @brief If a cell is currently being edited.
     bool m_editing = false;
@@ -956,11 +817,13 @@ class info_window {
     //! @brief Local buffer containing the value currently being modified.
     std::string m_edit_buffer;
 
+#ifndef __EMSCRIPTEN__
     //! @brief “Hand” cursor, shown above an editable value.
     GLFWcursor* m_hand_cursor = nullptr;
 
     //! @brief Rendering thread.
     std::thread m_thread;
+#endif
 
     //! @brief Keys to be represented.
     std::vector<std::string> m_keys;
@@ -977,7 +840,6 @@ class info_window {
     //! @brief For each storage field (same order as m_types).
     std::vector<bool> m_editable;
 };
-#endif
 
 
 //! @cond INTERNAL
