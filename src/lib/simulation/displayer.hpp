@@ -240,8 +240,7 @@ EM_JS(void, set_info_window_data, (int row, int col, const char* key, const char
             td.textContent = "";
             ta = document.createElement("textarea");
             ta.addEventListener("click", () => _info_window_begin_edit(row, col));
-            ta.addEventListener("change", () => _info_window_confirm_edit(row, col, stringToNewUTF8(ta.value)));
-            // Possible addition of new listener to cancel an edit if the ta is no more focused but it can behave bad with the chaneg listener one
+            ta.addEventListener("blur", () => _info_window_confirm_edit(row, col, stringToNewUTF8(ta.value)));
             td.appendChild(ta);
         }
         if (document.activeElement !== ta) ta.value = UTF8ToString(data_row ? val : "");
@@ -287,11 +286,9 @@ class info_window {
         m_uid(uid){
             info_window_ptr = this;
             begin_edit_callback = [](void* ptr, int r, int c) {
-                std::cout << "begin edit callback: " << r << std::endl;
                 static_cast<info_window<F>*>(ptr)->begin_edit(r, c);
             };
             confirm_edit_callback = [](void* ptr, int r, int c, std::string const& v) {
-                std::cout << "confirm edit callback: " << v << std::endl;
                 info_window* win = static_cast<info_window<F>*>(ptr);
                 win->m_edit_buffer = v;
                 // Possible better use of on_edit_confirmed(...) to avoid unnecessary initializations but this logically more correct
@@ -422,6 +419,7 @@ class info_window {
     }
 
   private:
+#ifndef __EMSCRIPTEN__
     //! @brief Produces a title given the list of UIDs.
     std::string get_title() const {
         if (m_uid.size() == 1) return "node " + std::to_string(m_uid[0]);
@@ -430,7 +428,6 @@ class info_window {
         return s;
     }
 
-#ifndef __EMSCRIPTEN__
     /**
      * @brief Converts mouse coordinates into a (row, column) pair.
      *
@@ -486,6 +483,7 @@ class info_window {
         set_modified();
     }
 
+#ifndef __EMSCRIPTEN__
     //! @brief Enter edit mode for all nodes on the specified property.
     void begin_edit_all(int row) {
         if (not is_editable_cell(row, -2)) return;
@@ -496,6 +494,7 @@ class info_window {
         m_hover_row = m_hover_col = -1;
         set_modified();
     }
+#endif
 
     //! @brief Apply the change and exit edit mode.
     void confirm_edit() {
@@ -510,6 +509,7 @@ class info_window {
         set_modified();
     }
 
+#ifndef __EMSCRIPTEN__
     //! @brief Discard the change without editing the original data.
     void cancel_edit() {
         m_editing = false;
@@ -517,6 +517,7 @@ class info_window {
         m_edit_buffer.clear();
         set_modified();
     }
+#endif
 
     //! @brief Attachment point for the effective set on the node.
     void on_edit_confirmed(int row, int col, std::string const& value) {
