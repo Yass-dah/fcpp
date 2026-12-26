@@ -207,44 +207,51 @@ namespace tags {
 
 //! @brief JS macro to empty the HTML info window.
 EM_JS(void, clear_info_window, (), {
+    const header = document.getElementById("info-header");
+    if (header) header.innerHTML = "";
     const tbody = document.getElementById("info-body");
     if (tbody) tbody.innerHTML = "";
+    document.getElementById("info-state").style.display = "";
 });
 
-//! @brief JS macro to set info window data.
-EM_JS(void, set_info_window_data, (int row, int col, const char* key, const char* val, bool data_row, bool editable_row), {
-    const tbody = document.getElementById("info-body");
-    if (!tbody) return;
- 
-    let tr = document.getElementById(`info-tr-${row}`);
-    if (!tr) {
-        tr = document.createElement("tr");
-        tr.id = `info-tr-${row}`;
-        const th = document.createElement("th");
-        th.className = "info-key";
-        th.textContent = UTF8ToString(data_row ? key : "");
-        tr.appendChild(th);
-        tbody.appendChild(tr);
-    }
- 
-    let td = document.getElementById(`info-td-${row}-${col}`);
-    if (!td) {
-        td = document.createElement("td");
-        td.id = `info-td-${row}-${col}`;
-        tr.appendChild(td);
-    }
-
-    if (editable_row) {
-        let ta = td.querySelector("textarea");
-        if (!ta) {
-            td.textContent = "";
-            ta = document.createElement("textarea");
-            ta.addEventListener("click", () => _info_window_begin_edit(row, col));
-            ta.addEventListener("blur", () => _info_window_confirm_edit(row, col, stringToNewUTF8(ta.value)));
-            td.appendChild(ta);
+//! @brief JS macro to create an HTML info window row structure.
+EM_JS(void, create_info_window_row, (int row, int col_qt, const char* key, bool data_row, bool editable_row), {
+    const isHeader = row === -1; 
+    const parent = document.getElementById(isHeader ? "info-header" : "info-body");
+    if (!parent) return;
+    document.getElementById("info-state").style.display = "none";
+    const tr = document.createElement("tr");
+    parent.appendChild(tr);
+    const th = document.createElement("th");
+    th.className = "info-key";
+    th.textContent = UTF8ToString(data_row ? key : "");
+    tr.appendChild(th);
+    for (let i = 0; i < col_qt; i++) {
+        const t = isHeader ? document.createElement("th") : document.createElement("td");
+        t.id = isHeader ? `info-th-${i}` : `info-td-${row}-${i}`;
+        tr.appendChild(t);
+        if (editable_row) {
+            const ta = document.createElement("textarea");
+            ta.addEventListener("click", () => _info_window_begin_edit(row, i));
+            ta.addEventListener("blur", () => {
+                const newValue = stringToNewUTF8(ta.value);
+                _info_window_confirm_edit(row, i, newValue);
+                _free(newValue);
+            });
+            ta.rows = 1;
+            t.appendChild(ta);
         }
-        if (document.activeElement !== ta) ta.value = UTF8ToString(data_row ? val : "");
-    } else td.textContent = UTF8ToString(data_row ? val : "");
+    }
+});
+
+//! @brief Sets a value into a table cell of the HTML info window.
+EM_JS(void, set_info_value, (int row, int col, const char* val), {
+    const t = document.getElementById(row === -1 ? `info-th-${col}` : `info-td-${row}-${col}`);
+    if (!t) return;
+    const ta = t.querySelector("textarea");
+    if (!ta) t.textContent = UTF8ToString(val);
+    else if (document.activeElement !== ta) ta.value = UTF8ToString(val);
+    t.title = t.closest("tr").querySelector("th.info-key").textContent + ": " + UTF8ToString(val);
 });
 
 //! @brief Window reference & callbacks to interact with C++ wasm exported functions
@@ -256,11 +263,13 @@ void (*confirm_edit_callback)(void*, int, int, std::string const&) = nullptr;
 extern "C"{ 
     //! @brief When an editable value of the HTML info window is clicked.
     EMSCRIPTEN_KEEPALIVE void info_window_begin_edit(int row, int col) {
+        if (!info_window_ptr || !begin_edit_callback) return;
         begin_edit_callback(info_window_ptr, row, col);
     }
 
-    //! @brief When an editable value of the HTML info window is changed.
+    //! @brief When an editable value of the HTML info window is changed(lost focus).
     EMSCRIPTEN_KEEPALIVE void info_window_confirm_edit(int row, int col, const char* value) {
+        if (!info_window_ptr || !confirm_edit_callback) return;
         confirm_edit_callback(info_window_ptr, row, col, value);
     }
 }
@@ -282,6 +291,8 @@ class info_window {
         m_uid(uid),
         m_renderer(0, get_title(), false, n.getRenderer().getWindow()),
         m_thread(&info_window::draw_cycle, this){
+            m_spacing = m_uid.size() == 1 ? 200 : std::max(70 - 10*(int)m_uid.size(), 15);
+            m_header_rows = m_uid.size() > 1 ? 2 : 0;
 #else
         m_uid(uid){
             info_window_ptr = this;
@@ -295,8 +306,6 @@ class info_window {
                 win->confirm_edit();
             };
 #endif
-        m_spacing = m_uid.size() == 1 ? 200 : std::max(70 - 10*(int)m_uid.size(), 15);
-        m_header_rows = m_uid.size() > 1 ? 2 : 0;
         using U = std::decay_t<decltype(m_net.node_at(0).storage_tuple())>;
         init_storage_values(m_keys, (typename U::tags){});
         init_storage_values(m_types, (typename U::types){});
@@ -328,13 +337,23 @@ class info_window {
             m_values.emplace_back(m_uid.size());
         }
 
+#ifndef __EMSCRIPTEN__
         for (int j=0; j<m_uid.size(); ++j) {
             while (m_nodes_list.size() < ml + m_spacing * j + 1) m_nodes_list.push_back(' ');
             m_nodes_list += std::to_string(m_uid[j]);
         }
         for (auto& s : m_keys) while (s.size() <= ml) s.push_back(' ');
+#endif
         for (auto const& s : vk)
             m_types.emplace_back();
+
+#ifdef __EMSCRIPTEN__
+        create_info_window_row(-1, m_uid.size(), "UID", true, false);
+        for (size_t i = 0; i < m_keys.size(); ++i)
+            create_info_window_row((int)i, m_uid.size(), m_keys[i].c_str(), m_is_data_row[i], is_editable_cell((int)i, -2));
+        for (int j = 0; j < (int)m_uid.size(); ++j)
+            set_info_value(-1, j, std::to_string(m_uid[j]).c_str());
+#endif
 
         for (int i : m_uid) if (m_net.node_count(i)) {
             typename net::lock_type l;
@@ -411,10 +430,7 @@ class info_window {
             n.connector_data()
         );
 #ifdef __EMSCRIPTEN__
-        std::string uid_str = std::to_string(n.uid);
-        set_info_window_data(-1, j, "UID", uid_str.c_str(), true, false);
-        for(size_t i = 0; i < m_keys.size(); ++i)
-            set_info_window_data((int)i, j, m_keys[i].c_str(), m_values[i][j].c_str(), m_is_data_row[i], is_editable_cell(i, j));
+        for(size_t i = 0; i < m_keys.size(); ++i) set_info_value((int)i, j, m_values[i][j].c_str());
 #endif
     }
 
@@ -775,6 +791,7 @@ class info_window {
     //! @brief A reference to the corresponding net object.
     net& m_net;
 
+#ifndef __EMSCRIPTEN__
     //! @brief Node represented.
     std::string m_nodes_list = "uid";
 
@@ -783,6 +800,7 @@ class info_window {
 
     //! @brief Number of header lines (0, or 2 if there are multiple UIDs).
     int m_header_rows;
+#endif
 
     //! @brief The unique identifier of the displayed device.
     std::vector<device_t> m_uid;
