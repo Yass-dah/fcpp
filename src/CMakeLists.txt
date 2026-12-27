@@ -331,7 +331,7 @@ if(FCPP_BUILD_GL)
         FetchContent_MakeAvailable(glm freetype)
         target_compile_options(freetype PUBLIC -fPIC)
         target_link_libraries(fcpp PUBLIC glm freetype)
-        target_compile_options(fcpp PUBLIC -Wno-shift-count-overflow)
+        target_compile_options(fcpp PUBLIC --use-port=contrib.glfw3 -Wno-shift-count-overflow)
         target_link_options(fcpp PUBLIC
             --use-port=contrib.glfw3
             -sFULL_ES3=1

@@ -33,14 +33,27 @@
             font-size: 0.9rem;
             opacity: 0.85;
         }
+        #simulation-controls {
+            display: none;
+        }
+        #play-button, #exit-button {
+            background-color: #fff;
+            font-family: inherit;
+            cursor: pointer;
+            border: none;
+            border-radius: 0.6rem;
+            padding: 0.3rem;
+            margin: 0.4rem;
+        }
         #main-simulation {
             width: 100%;
             display: flex;
             align-items: flex-start;
         }
-        canvas {
+        #canvas {
             width: 65%;
-            min-width: 0;
+            min-width: 50%;
+            min-height: 600px;
             background: transparent; 
             display: block;
             margin: 0.3rem auto;
@@ -131,12 +144,41 @@
             font-family: 'Lucida Console', Monaco, monospace;
             outline: 0;
         }
+        @media (max-width: 700px) {
+            html, body {
+                max-width: 100%;
+                width: 100%;
+            }
+            #simulation-controls {
+                display: flex;
+                justify-content: center;
+                gap: 0.8rem;
+            }
+            #main-simulation {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            #canvas {
+                max-width: 98%;
+                width: 98%;
+                min-height: 220px;
+                max-height: 400px;
+            }
+            #info-window {
+                width: 90%;
+                max-height: 280px;
+            }
+        }
     </style>
 </head>
 <body>
     <div id="fcpp-header">
         <h1 id="title">FCPP Simulator</h1>
         <p id="simulation-name"></p>
+        <div id="simulation-controls">
+            <button id="play-button">Play/Pause</button>
+            <button id="exit-button">Stop & Exit</button>
+        </div>
     </div>
     <div id="main-content">
         <div id="main-simulation">
@@ -170,6 +212,8 @@
         var canvasElement = document.getElementById("canvas"),
             outputElement = document.getElementById("output"),
             errorElement = document.getElementById("error-output");
+            simElement = document.getElementById("simulation-name");
+        var runtimeReady = false;
         var Module = {
             canvas: canvasElement,
             print(...e) {
@@ -186,7 +230,32 @@
                     errorElement.scrollTop = errorElement.scrollHeight;
                 }
             },
+            // Before wasm runtime is ready
+            preRun: [
+                () => {
+                    console.log("Loading simulation...");
+                    if(simElement) simElement.textContent = "Loading simulation...";
+                }
+            ],
+            // When main execution finished & callback loop registered
+            // (infinite_loop = 0 which continue & exit main automatically, infinite_loop = 1 which throws explicitly stack unwinding to exit main)
+            postRun: [ () => console.log("Simulation ready") ],
+            // When wasm runtime is ready
+            onRuntimeInitialized: () => runtimeReady = true,
+            // When quitting wasm runtime (quitting program)
+            onExit: (status) => {
+                console.log("Simulation ended with status code: " + status);
+                if(simElement) simElement.textContent = "Simulation ended";
+            }
         };
+        document.getElementById("play-button").addEventListener("click", () => {
+            if(!runtimeReady) return;
+            document.dispatchEvent(new KeyboardEvent("keydown", { key: "p", code: "KeyP"}));
+        });
+        document.getElementById("exit-button").addEventListener("click", () => {
+            if(!runtimeReady) return;
+            document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape"}));
+        });
     </script>
     {{{ SCRIPT }}}
 </body>

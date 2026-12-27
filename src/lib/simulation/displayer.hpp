@@ -261,6 +261,9 @@ void (*confirm_edit_callback)(void*, int, int, std::string const&) = nullptr;
 
 //! @brief C++ wasm exported functions
 extern "C"{ 
+    //! @brief From contrib.glfw3, to make the canvas resizable and behave like the "traditional" window
+    int emscripten_glfw_make_canvas_resizable(GLFWwindow* window, char const* resizeSelector, char const* handleSelector);
+
     //! @brief When an editable value of the HTML info window is clicked.
     EMSCRIPTEN_KEEPALIVE void info_window_begin_edit(int row, int col) {
         if (!info_window_ptr || !begin_edit_callback) return;
@@ -1408,6 +1411,9 @@ struct displayer {
                         // stop simulated time
                         frequency(0);
                         m_renderer.setGridTexture(m_texture);
+#ifdef __EMSCRIPTEN__
+                        emscripten_glfw_make_canvas_resizable(m_renderer.getWindow(), "#canvas", nullptr);
+#endif
                         setInternalCallbacks(); // call this after m_renderer is initialized
                     }
                     if (not m_legenda) {
