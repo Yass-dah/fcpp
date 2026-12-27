@@ -255,36 +255,23 @@ struct base {
 
             //! @brief Runs the events until a given maximum time. Should NEVER be overridden.
             void run(times_t end = TIME_FAR) {
-                #if defined(__EMSCRIPTEN__) && defined(FCPP_GUI)
-                    emscripten_set_main_loop_arg([](void* args){
-                        std::tuple<net*, times_t>  a = *static_cast<std::tuple<net*, times_t>*>(args);
-                        net& n = *std::get<0>(a);
-                        times_t end = std::get<1>(a);
-                        typename F::net& f = n.as_final();
-                        double before_update = emscripten_get_now();
-                        do {
-                            times_t nxt = f.next();
-                            if (nxt >= end) {
-                                PROFILE_REPORT();
-                                emscripten_cancel_main_loop();
-                                return;
-                            }
-                            n.m_next_update = nxt;
-                            n.maybe_sleep(nxt, std::integral_constant<bool, realtime>{}); 
-                            n.m_last_update = nxt;
-                            f.update();
-                        } while(emscripten_get_now() - before_update < (1000.0/60.0));
-                    }, new std::tuple<net*, times_t>{ this, end }, 0, 1);
-                #else
+#if defined(__EMSCRIPTEN__) && defined(FCPP_GUI)
+                double before_update = emscripten_get_now();
+#endif
                 times_t nxt;
                 while ((nxt = as_final().next()) < end) {
                     m_next_update = nxt;
                     maybe_sleep(nxt, std::integral_constant<bool, realtime>{});
                     m_last_update = nxt;
                     as_final().update();
+#if defined(__EMSCRIPTEN__) && defined(FCPP_GUI)
+                    if (emscripten_get_now() - before_update >= 1000.0/60.0) {
+                        emscripten_sleep(0);
+                        before_update = emscripten_get_now();
+                    }
+#endif
                 }
                 PROFILE_REPORT();
-                #endif
             }
 
             //! @brief A measure of the internal time clock.
