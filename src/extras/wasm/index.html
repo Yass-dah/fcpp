@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <link rel="icon" type="image/png" href="fcpp.png">
+    <title></title>
     <style>
         @import url("https://fonts.googleapis.com/css?family=Open+Sans:400,700&display=swap");
         body {
@@ -100,7 +101,8 @@
     <script>
         var canvasElement = document.getElementById("canvas"),
             outputElement = document.getElementById("output"),
-            errorElement = document.getElementById("error-output");
+            errorElement = document.getElementById("error-output"),
+            simElement = document.getElementById("simulation-name");
         var Module = {
             canvas: canvasElement,
             print(...e) {
@@ -117,6 +119,16 @@
                     errorElement.scrollTop = errorElement.scrollHeight;
                 }
             },
+            preRun: [
+                () => { if (simElement) simElement.textContent = "Loading simulation..."; }
+            ],
+            onRuntimeInitialized:  () => { 
+                if (simElement) {
+                    new MutationObserver(() => simElement.textContent = document.title)
+                    .observe(document.querySelector("title"), { childList: true });
+                }
+            },
+            onExit: (status) => { if(simElement) simElement.textContent = "Simulation ended"; }
         };
     </script>
     {{{ SCRIPT }}}

@@ -470,12 +470,33 @@ while [ "$1" != "" ]; do
                         quitter
                     fi
                     file="output/$t"
-                    mkdir -p $bindir/output
+                    raw="$bindir/output"
+                    mkdir -p $bindir/output output/raw
                     echo -e "\033[1;4mrun/$t/index.html at port $port$@\033[0m\n"
                     emrun --port $port --serve_root="$bindir/run/" --log_stdout="../$file.txt" --log_stderr="../$file.err" "$t/index.html" & pids="$pids $!"
                     port=$((port+1))
                 done
                 wait $pids
+                sleep 1
+                for t in $alltargets; do
+                    file="$bindir/output/$t"
+                    if [ `cat $file.txt | grep 'import "plot.asy" as plot;' | wc -l` -eq 1 ]; then
+                        asy=`basename $file`
+                        cp $file.txt plot/$asy.asy
+                        cd plot
+                        asy $asy.asy -f pdf
+                        cd ..
+                    fi
+                    if [ `cat $file.txt | wc -c` -eq 0 ]; then
+                        rm $file.txt
+                    fi
+                    if [ `cat $file.err | wc -c` -eq 0 ]; then
+                        rm $file.err
+                    fi
+                    if [ -f "$raw/$t.txt" ]; then
+                        mv $raw/$t.txt output/raw/
+                    fi
+                done
                 quitter
             fi
             for t in $alltargets; do
