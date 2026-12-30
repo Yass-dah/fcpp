@@ -487,14 +487,10 @@ while [ "$1" != "" ]; do
                         asy $asy.asy -f pdf
                         cd ..
                     fi
-                    if [ `cat $file.txt | wc -c` -eq 0 ]; then
-                        rm $file.txt
-                    fi
-                    if [ `cat $file.err | wc -c` -eq 0 ]; then
-                        rm $file.err
-                    fi
-                    if [ -f "$raw/$t.txt" ]; then
-                        mv $raw/$t.txt output/raw/
+                    [ -s "$file.txt" ] || rm -f "$file.txt"
+                    [ -s "$file.err" ] || rm -f "$file.err"
+                    if [ -f "$file.txt" ]; then
+                        mv $file.txt output/raw/
                     fi
                 done
                 quitter
