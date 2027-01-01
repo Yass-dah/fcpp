@@ -6,17 +6,16 @@
 #include <iostream>
 #include <stdexcept>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
+
 #include "lib/graphics/renderer.hpp"
 
 
 // using namespace fcpp and fcpp::internal to prevent very verbose code...
 using namespace fcpp;
 using namespace fcpp::internal;
-
-
-#ifdef __EMSCRIPTEN__
-#include <emscripten.h>
-#endif
 
 
 /* --- PRIVATE (NON-INTEGRAL) STATIC CONSTANTS --- */
