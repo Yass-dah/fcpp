@@ -13,14 +13,15 @@
 #include <iostream>
 #include <limits>
 
+#if defined(__EMSCRIPTEN__) && defined(FCPP_GUI)
+#include <emscripten.h>
+#endif
+
 #include "lib/settings.hpp"
 #include "lib/common/mutex.hpp"
 #include "lib/common/profiler.hpp"
 #include "lib/common/tagged_tuple.hpp"
 
-#if defined(__EMSCRIPTEN__) && defined(FCPP_GUI) 
-#include <emscripten.h>
-#endif
 
 /**
  * @brief Namespace containing all the objects in the FCPP library.
