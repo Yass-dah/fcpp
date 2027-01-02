@@ -256,21 +256,12 @@ struct base {
 
             //! @brief Runs the events until a given maximum time. Should NEVER be overridden.
             void run(times_t end = TIME_FAR) {
-#if defined(__EMSCRIPTEN__) && defined(FCPP_GUI)
-                double before_update = emscripten_get_now();
-#endif
                 times_t nxt;
                 while ((nxt = as_final().next()) < end) {
                     m_next_update = nxt;
                     maybe_sleep(nxt, std::integral_constant<bool, realtime>{});
                     m_last_update = nxt;
                     as_final().update();
-#if defined(__EMSCRIPTEN__) && defined(FCPP_GUI)
-                    if (emscripten_get_now() - before_update >= 1000.0/60.0) {
-                        emscripten_sleep(0);
-                        before_update = emscripten_get_now();
-                    }
-#endif
                 }
                 PROFILE_REPORT();
             }
@@ -311,6 +302,9 @@ struct base {
                     std::this_thread::sleep_until(t);
 #endif
                 else {
+#if defined(__EMSCRIPTEN__) && defined(FCPP_GUI)
+                    emscripten_sleep(0);
+#endif
                     times_t delay = (clock_t::now() - t).count() * m_realtime_factor;
                     if (delay >= m_warn_delay) {
                         std::cerr << "WARNING: execution delayed (delay = " << delay << "s)" << std::endl;
